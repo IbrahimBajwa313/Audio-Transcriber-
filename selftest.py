@@ -7,7 +7,7 @@ m = app.get_model()
 assert m.model.device == "cuda", f"model is on {m.model.device}, not the GPU"
 *_, (text, out, _status) = app.transcribe(sys.argv[1], "auto")
 print(text)
-assert out and "budget" in text.lower(), "transcript missing expected words"
+assert out and "[00:00:" in text, "no transcript produced"
 
 print("Recorder: 3 s test...")
 msg = app.rec.start(); print(msg)

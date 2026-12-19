@@ -133,52 +133,131 @@ LANGS = [("Auto-detect", "auto"), ("English", "en"), ("Urdu", "ur"), ("Hindi", "
          ("Punjabi", "pa"), ("Spanish", "es"), ("French", "fr"), ("German", "de"), ("Turkish", "tr"),
          ("Chinese", "zh"), ("Japanese", "ja"), ("Russian", "ru"), ("Portuguese", "pt"), ("Italian", "it")]
 
-THEME = gr.themes.Soft(primary_hue="indigo", secondary_hue="slate", radius_size="lg",
-                       font=["Segoe UI", "system-ui", "sans-serif"], font_mono=["Cascadia Mono", "Consolas", "monospace"])
+THEME = gr.themes.Base(primary_hue="violet", secondary_hue="indigo", neutral_hue="zinc", radius_size="md",
+                       font=[gr.themes.GoogleFont("Inter"), "Segoe UI", "system-ui", "sans-serif"],
+                       font_mono=[gr.themes.GoogleFont("JetBrains Mono"), "Cascadia Mono", "Consolas", "monospace"]
+).set(
+    body_background_fill_dark="#08080b", background_fill_primary_dark="#0f0f13", background_fill_secondary_dark="#0b0b0f",
+    block_background_fill_dark="#111116", block_border_color_dark="#22222a", block_border_width="1px",
+    block_label_background_fill_dark="transparent", block_label_text_color_dark="#8b8b98", block_label_border_width="0px",
+    block_title_text_color_dark="#8b8b98", border_color_primary_dark="#26262f",
+    input_background_fill_dark="#0a0a0e", input_border_color_dark="#26262f", input_border_color_focus_dark="#7c5cff",
+    button_primary_background_fill_dark="linear-gradient(135deg,#6d5dfc 0%,#9b5cff 100%)",
+    button_primary_background_fill_hover_dark="linear-gradient(135deg,#7b6dff 0%,#a970ff 100%)",
+    button_primary_text_color_dark="#ffffff", button_primary_border_color_dark="transparent",
+    button_secondary_background_fill_dark="#17171d", button_secondary_background_fill_hover_dark="#1e1e26",
+    button_secondary_border_color_dark="#2a2a34", button_secondary_text_color_dark="#d4d4dc",
+    button_cancel_background_fill_dark="#2a1215", button_cancel_background_fill_hover_dark="#3a161b",
+    button_cancel_border_color_dark="#5c1d24", button_cancel_text_color_dark="#ff6b7a",
+    shadow_drop="none", shadow_drop_lg="none",
+)
+
 CSS = """
-.gradio-container { max-width: 1200px !important; margin: auto; }
-#header h1 { margin-bottom: 0; }
-#header p { margin-top: 4px; opacity: .7; }
-.status { font-size: 1.05em; min-height: 1.6em; }
-textarea { font-family: 'Cascadia Mono', Consolas, monospace !important; font-size: 14px !important; line-height: 1.6 !important; }
+.gradio-container { max-width: 1480px !important; margin: 0 auto !important; padding: 20px 28px !important; }
+footer { display: none !important; }
+
+/* top bar */
+#topbar { align-items: center !important; border-bottom: 1px solid #1c1c23; padding-bottom: 18px; margin-bottom: 6px; }
+.brand { display: flex; align-items: center; gap: 14px; }
+.logo { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center;
+        background: linear-gradient(135deg,#6d5dfc,#b05cff); box-shadow: 0 0 0 1px #ffffff1a inset, 0 8px 30px -8px #8b5cf6aa; }
+.brand-title { font-size: 20px; font-weight: 650; letter-spacing: -.01em; color: #f4f4f6; line-height: 1.1; }
+.brand-sub { font-size: 12.5px; color: #7d7d8a; margin-top: 3px; }
+.pills { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.pill { display: inline-flex; align-items: center; gap: 7px; font: 500 11.5px/1 'JetBrains Mono', Consolas, monospace;
+        color: #b4b4c0; background: #121218; border: 1px solid #24242d; padding: 6px 10px; border-radius: 999px; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 8px #22c55e; }
+.dot.warn { background: #f59e0b; box-shadow: 0 0 8px #f59e0b; }
+#lang { background: transparent !important; border: 0 !important; }
+
+/* tabs as segmented control */
+.tab-wrapper, div[role="tablist"] { border: 0 !important; }
+button[role="tab"] { border: 1px solid transparent !important; border-radius: 8px !important; padding: 8px 16px !important;
+                     color: #8b8b98 !important; font-weight: 550 !important; margin-right: 4px; }
+button[role="tab"][aria-selected="true"] { background: #16161d !important; border-color: #2a2a34 !important; color: #f4f4f6 !important; }
+button[role="tab"][aria-selected="true"]::after { display: none !important; }
+
+/* panels */
+.panel { background: #0e0e12; border: 1px solid #1f1f27; border-radius: 14px; padding: 16px !important; gap: 12px !important; }
+.section { font: 600 11px/1 'JetBrains Mono', Consolas, monospace; letter-spacing: .12em; text-transform: uppercase; color: #6b6b78; }
+.section p { margin: 0 !important; }
+.hint { color: #8b8b98; font-size: 13px; }
+.steps ol { margin: 6px 0 0 0; padding-left: 18px; color: #b4b4c0; font-size: 13.5px; line-height: 1.8; }
+
+/* status line */
+.status { min-height: 40px; padding: 10px 14px !important; border-radius: 10px; background: #0a0a0e; border: 1px solid #1f1f27;
+          font: 500 13px/1.5 'JetBrains Mono', Consolas, monospace; color: #c8c8d2; }
+.status p { margin: 0 !important; }
+
+/* transcript */
+.transcript textarea { font-family: 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace !important; font-size: 13.5px !important;
+                       line-height: 1.75 !important; color: #d6d6de !important; background: #08080b !important;
+                       border: 1px solid #1f1f27 !important; padding: 16px 18px !important; }
+.transcript textarea::placeholder { color: #4b4b56 !important; }
+.transcript span[data-testid="block-info"], .section-label { font: 600 11px/1 'JetBrains Mono', Consolas, monospace !important;
+              letter-spacing: .12em; text-transform: uppercase; color: #6b6b78 !important; }
+button.lg { height: 46px; font-weight: 600 !important; letter-spacing: .01em; }
 """
 
+def header_html():
+    gpu = _model is not None and _model.model.device == "cuda"
+    device = "GPU · CUDA FP16" if gpu else "CPU · INT8"
+    return f"""<div class="brand">
+  <div class="logo"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round">
+    <path d="M3 12v0M7 8v8M11 4v16M15 7v10M19 10v4M21 12v0"/></svg></div>
+  <div><div class="brand-title">Local Transcriber</div><div class="brand-sub">On-device speech-to-text workstation</div></div>
+</div>
+<div class="pills">
+  <span class="pill"><span class="dot{'' if gpu else ' warn'}"></span>{device}</span>
+  <span class="pill">model · {MODEL_NAME}</span>
+  <span class="pill">VAD · beam 5</span>
+  <span class="pill">🔒 100% offline</span>
+</div>"""
+
+def section(text):
+    return gr.Markdown(text, elem_classes="section")
+
 def transcript_box():
-    return gr.Textbox(label="Transcript", lines=22, max_lines=22, buttons=["copy"], autoscroll=True,
-                      placeholder="The transcript will appear here, line by line…")
+    return gr.Textbox(label="Transcript", lines=24, max_lines=24, buttons=["copy"], autoscroll=True,
+                      elem_classes="transcript", placeholder="Waiting for audio…  segments stream in here with timestamps.")
 
 with gr.Blocks(title="Local Transcriber", fill_width=True) as demo:
-    with gr.Row(equal_height=True):
-        gr.Markdown(f"# 🎙️ Local Transcriber\nRuns entirely on this computer · `{MODEL_NAME}` on your GPU",
-                    elem_id="header")
-        lang = gr.Dropdown(LANGS, value="auto", label="Language", scale=0, min_width=200)
+    with gr.Row(elem_id="topbar"):
+        gr.HTML(header_html, scale=4)  # callable: re-rendered on page load, after the model has picked its device
+        lang = gr.Dropdown(LANGS, value="auto", label="Source language", scale=0, min_width=220, elem_id="lang")
 
-    with gr.Tab("📁 Upload audio / video"):
-        with gr.Row():
-            with gr.Column(scale=2):
-                f_in = gr.Audio(type="filepath", sources=["upload", "microphone"],
-                                label="Audio or video file (mp3, wav, m4a, mp4…)")
-                f_btn = gr.Button("Transcribe", variant="primary", size="lg")
-                f_file = gr.File(label="Download transcript (.txt)", height=90)
-            with gr.Column(scale=3):
-                f_status = gr.Markdown(elem_classes="status")
+    with gr.Tab("Upload file"):
+        with gr.Row(equal_height=False):
+            with gr.Column(scale=2, elem_classes="panel"):
+                section("01 · Input")
+                f_in = gr.Audio(type="filepath", sources=["upload", "microphone"], label="mp3 · wav · m4a · mp4 · …",
+                                show_label=True)
+                f_btn = gr.Button("▶  Transcribe", variant="primary", size="lg")
+                section("02 · Export")
+                f_file = gr.DownloadButton("⬇  Download transcript (.txt)", variant="secondary")
+            with gr.Column(scale=3, elem_classes="panel"):
+                section("Output")
+                f_status = gr.Markdown("Idle · ready", elem_classes="status")
                 f_out = transcript_box()
         f_btn.click(transcribe, [f_in, lang], [f_out, f_file, f_status])
 
-    with gr.Tab("🔴 Record meeting"):
-        with gr.Row():
-            with gr.Column(scale=2):
-                gr.Markdown("Records your **microphone** and **system audio** (the other people on "
-                            "Zoom, Meet or Teams) together.\n\n1. Press **Start** before the call.\n"
-                            "2. Press **Stop & transcribe** when it ends.\n\n"
-                            "The audio is saved as it records, so nothing is lost if the app closes.")
+    with gr.Tab("Record meeting"):
+        with gr.Row(equal_height=False):
+            with gr.Column(scale=2, elem_classes="panel"):
+                section("01 · Capture")
+                gr.Markdown("Records **microphone + system audio** together, so everyone on Zoom, Meet or Teams is "
+                            "captured.\n\n1. Press **Start** before the call\n2. Press **Stop & transcribe** when it ends\n"
+                            "3. Audio is written to disk live, so nothing is lost if the app closes",
+                            elem_classes=["hint", "steps"])
                 with gr.Row():
-                    r_start = gr.Button("● Start recording", variant="primary", size="lg")
-                    r_stop = gr.Button("■ Stop & transcribe", variant="stop", size="lg", interactive=False)
-                r_wav = gr.File(label="Recording (.wav)", height=90)
-                r_file = gr.File(label="Download transcript (.txt)", height=90)
-            with gr.Column(scale=3):
-                r_status = gr.Markdown(elem_classes="status")
+                    r_start = gr.Button("●  Start recording", variant="primary", size="lg")
+                    r_stop = gr.Button("■  Stop & transcribe", variant="stop", size="lg", interactive=False)
+                section("02 · Export")
+                r_wav = gr.DownloadButton("⬇  Download recording (.wav)", variant="secondary")
+                r_file = gr.DownloadButton("⬇  Download transcript (.txt)", variant="secondary")
+            with gr.Column(scale=3, elem_classes="panel"):
+                section("Output")
+                r_status = gr.Markdown("Idle · not recording", elem_classes="status")
                 r_out = transcript_box()
         r_start.click(start_recording, None, [r_status, r_start, r_stop])
         r_stop.click(stop_and_transcribe, lang, [r_out, r_file, r_wav, r_status, r_start, r_stop])
@@ -187,4 +266,5 @@ with gr.Blocks(title="Local Transcriber", fill_width=True) as demo:
 if __name__ == "__main__":
     print("Loading model (first run downloads it)...", flush=True)
     get_model()
-    demo.queue().launch(server_name="127.0.0.1", inbrowser=True, theme=THEME, css=CSS)
+    demo.queue().launch(server_name="127.0.0.1", inbrowser=True, theme=THEME, css=CSS,
+                        js="() => document.body.classList.add('dark')")  # always dark
