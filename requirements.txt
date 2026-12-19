@@ -1,0 +1,7 @@
+faster-whisper==1.2.1
+ctranslate2==4.9.4
+av==16.1.0  # av>=17 breaks faster-whisper 1.2.1 (metadata_errors arg removed)
+gradio==6.34.0
+SoundCard==0.4.6
+nvidia-cublas-cu12==12.9.2.10
+nvidia-cudnn-cu12==9.29.0.40
