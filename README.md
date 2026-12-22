@@ -20,7 +20,8 @@ Online transcription tools often struggle with long recordings: upload limits, s
 - **Meeting recorder.** Captures your **microphone and system audio** (the other people on Zoom, Google Meet or Teams), then transcribes the whole meeting.
 - **Crash-safe recording.** Audio is written to disk as it records, so nothing is lost if the app closes.
 - **Fully offline and private.** After the one-time model download, nothing leaves your computer.
-- **Automatic language detection,** or pick one yourself (English, Urdu, Hindi, Arabic, Punjabi and more).
+- **Meeting notes.** One click turns a transcript into English notes (summary, decisions, action items, figures) with a local LLM via [Ollama](https://ollama.com).
+- **Urdu by default,** or pick another language (English, Hindi, Arabic, Punjabi and more). Auto-detect is available but often mistakes spoken Urdu for Hindi.
 - **Accepts almost any format:** mp3, wav, m4a, mp4, ogg, flac and others.
 - **One-click start** on Windows with `start.bat`.
 
@@ -29,7 +30,7 @@ Online transcription tools often struggle with long recordings: upload limits, s
 - Windows 10/11 (the meeting recorder uses Windows audio loopback; file transcription is cross-platform)
 - NVIDIA GPU with a recent driver. 6 GB+ VRAM recommended; it falls back to the CPU (much slower) if no GPU is found.
 - Python 3.10 or newer (tested on 3.13)
-- About 2 GB of disk space for the CUDA libraries, plus 1.6 GB for the model
+- About 2 GB of disk space for the CUDA libraries, plus 3 GB for the model
 
 No separate CUDA Toolkit or FFmpeg install is needed. The CUDA libraries come from pip, and audio decoding is built in.
 
@@ -50,7 +51,7 @@ Double-click **`start.bat`**, or run:
 python app.py
 ```
 
-The first start downloads the model (about 1.6 GB) into `models/`. After that, the app loads in about 20 seconds and opens **http://127.0.0.1:7860** in your browser.
+The first start downloads the model (about 3 GB) into `models/`. After that, the app loads in about 20 seconds and opens **http://127.0.0.1:7860** in your browser.
 
 > Keep the console window open while you use the app. Closing it stops the server, and the page shows *"Connection to the server was lost"*.
 
@@ -66,17 +67,20 @@ The first start downloads the model (about 1.6 GB) into `models/`. After that, t
 
 The recorder uses your Windows **default** microphone and speakers. If you switch to headphones, set them as the default output, or the other people won't be captured.
 
+### 📝 Meeting notes
+After a transcript appears, click **Make meeting notes**. The notes stream in under the transcript and can be downloaded as `.md`. This needs [Ollama](https://ollama.com) running with `gemma4:e4b` (`ollama pull gemma4:e4b`). Use another model with `set NOTES_MODEL=<name>`. A 16-minute meeting takes about a minute.
+
 ### Where files are saved
 
 | Folder | Contents |
 |---|---|
-| `transcripts/` | Every transcript, as `.txt` |
+| `transcripts/` | Every transcript, as `.txt`, and notes, as `notes_*.md` |
 | `recordings/` | Meeting recordings, as `.wav` |
 | `models/` | The downloaded Whisper model |
 
 ## ⚙️ Changing the model
 
-The default is `large-v3-turbo`, which gives near-best accuracy at high speed. To use another model, set `WHISPER_MODEL` before starting:
+The default is `large-v3`, the most accurate model, and much better than `large-v3-turbo` on Urdu and other less common languages. To use another model, set `WHISPER_MODEL` before starting:
 
 ```bash
 set WHISPER_MODEL=large-v3
@@ -84,8 +88,8 @@ python app.py
 ```
 
 | Model | Notes |
-|---|---|
-| `large-v3-turbo` | Default. Best balance of speed and accuracy |
+| `large-v3` | Default. Most accurate, needed for good Urdu |
+| `large-v3-turbo` | About 2–3× faster; fine for English, poor on Urdu |
 | `large-v3` | Slightly more accurate, about 2–3× slower |
 | `medium`, `small` | Faster and lighter; for smaller GPUs or the CPU |
 | `distil-large-v3` | Very fast; English only |
@@ -114,7 +118,7 @@ It prints `ALL OK` when everything works.
 
 ## 🧩 How it works
 
-- **[Faster-Whisper](https://github.com/SYSTRAN/faster-whisper)** (a CTranslate2 build of OpenAI Whisper) runs `large-v3-turbo` in **float16 on CUDA**.
+- **[Faster-Whisper](https://github.com/SYSTRAN/faster-whisper)** (a CTranslate2 build of OpenAI Whisper) runs `large-v3` in **float16 on CUDA**.
 - **Voice activity detection** skips silence, which speeds up long lectures and reduces made-up text.
 - **[Gradio](https://www.gradio.app/)** provides the web interface and streams the transcript as it's produced.
 - **[SoundCard](https://github.com/bastibe/SoundCard)** records the microphone and WASAPI loopback (system audio) and mixes them into one 16 kHz track.

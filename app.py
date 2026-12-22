@@ -1,5 +1,5 @@
 """Local meeting transcriber: faster-whisper on the GPU, Gradio UI at http://127.0.0.1:7860"""
-import os, sys, threading, time, wave
+import json, os, sys, threading, time, urllib.error, urllib.request, wave
 from datetime import datetime
 from pathlib import Path
 
@@ -25,8 +25,26 @@ ROOT = Path(__file__).parent
 REC_DIR, OUT_DIR = ROOT / "recordings", ROOT / "transcripts"
 REC_DIR.mkdir(exist_ok=True)
 OUT_DIR.mkdir(exist_ok=True)
-MODEL_NAME = os.environ.get("WHISPER_MODEL", "large-v3-turbo")  # ~1.6 GB, fits easily in 8 GB VRAM
+MODEL_NAME = os.environ.get("WHISPER_MODEL", "large-v3")  # ~3 GB in 8 GB VRAM; turbo is much worse on Urdu
 SR = 16000
+# Steers spelling/script: Urdu meetings mix in English words, which should come out in Urdu script.
+PROMPTS = {"ur": "یہ ایک کاروباری میٹنگ ہے جس میں اردو کے ساتھ انگریزی الفاظ بھی استعمال ہوتے ہیں، جیسے "
+                 "کلائنٹ، ڈیولپمنٹ، ریونیو، پروفائل، ایگریمنٹ، فیس اور پارٹنرشپ۔"}
+
+# Meeting notes come from a local LLM served by Ollama (https://ollama.com).
+OLLAMA = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434")
+NOTES_MODEL = os.environ.get("NOTES_MODEL", "gemma4:e4b")
+NOTES_PROMPT = """You turn raw meeting transcripts into clear meeting notes.
+The transcript is machine-generated (often Urdu with English words mixed in) and contains recognition errors: infer the intended meaning, but never invent facts, names or numbers that are not there.
+Write the notes in English, in Markdown, with these sections:
+## Summary  (3-5 sentences)
+## Key points
+## Decisions
+## Action items  (- [ ] task — owner, if one is named)
+## Numbers & figures  (prices, fees, dates, durations mentioned)
+## Open questions
+Lines may start with a speaker name ("Name: ..."): use the names to say who said, decided or owns what.
+Leave a section out if the meeting has nothing for it. Be concise."""
 
 _model = None
 def get_model():
@@ -45,7 +63,26 @@ def ts(sec):
     s = int(sec)
     return f"{s // 3600:02d}:{s % 3600 // 60:02d}:{s % 60:02d}"
 
-def transcribe(path, language):
+def channels(path):
+    """Our recordings are stereo (left = your mic, right = call audio): return them, else None."""
+    try:
+        with wave.open(path) as w:
+            if w.getnchannels() == 2 and w.getsampwidth() == 2:
+                return np.frombuffer(w.readframes(w.getnframes()), np.int16).reshape(-1, 2), w.getframerate()
+    except (wave.Error, EOFError, OSError):
+        pass
+    return None
+
+def speaker(chans, seg, me, others):
+    """Whoever's channel is louder during the segment spoke it: Meet/Zoom never play your own voice back."""
+    a, sr = chans
+    x = a[int(seg.start * sr):int(seg.end * sr)].astype(np.float32)
+    if not len(x):
+        return others
+    mic, call = np.sqrt((x ** 2).mean(axis=0))
+    return me if mic > call else others
+
+def transcribe(path, language, me="", others=""):
     """Generator: yields (text so far, saved .txt path or None, status line)."""
     if not path:
         yield "", None, "⚠️ Choose an audio file first."
@@ -54,16 +91,47 @@ def transcribe(path, language):
     yield "", None, "⏳ Reading audio…"
     segments, info = get_model().transcribe(
         path, language=None if language == "auto" else language,
-        beam_size=5, vad_filter=True, vad_parameters={"min_silence_duration_ms": 500})
+        beam_size=5, vad_filter=True, vad_parameters={"min_silence_duration_ms": 500},
+        condition_on_previous_text=False,  # stops one bad line repeating for minutes
+        initial_prompt=PROMPTS.get(language))
     head = f"Language: {info.language} ({info.language_probability:.0%}) | Duration: {ts(info.duration)}\n\n"
     lines = []
+    chans = channels(path)
     for seg in segments:
-        lines.append(f"[{ts(seg.start)}] {seg.text.strip()}")
+        who = f"{speaker(chans, seg, me or 'Me', others or 'Others')}: " if chans else ""
+        lines.append(f"[{ts(seg.start)}] {who}{seg.text.strip()}")
         pct = min(100, int(seg.end / max(info.duration, 1) * 100))
         yield head + "\n".join(lines), None, f"⏳ Transcribing… {ts(seg.end)} / {ts(info.duration)} ({pct}%)"
     out = OUT_DIR / f"{Path(path).stem}_{datetime.now():%Y%m%d_%H%M%S}.txt"
     out.write_text(head + "\n".join(lines), encoding="utf-8")
     yield head + "\n".join(lines), str(out), f"✅ Done in {ts(time.time() - t0)} · saved to transcripts\\{out.name}"
+
+def make_notes(transcript):
+    """Generator: yields (notes so far, saved .md path or None)."""
+    if not transcript.strip():
+        yield "⚠️ Transcribe something first.", None
+        return
+    yield f"⏳ Writing notes with {NOTES_MODEL}…", None
+    body = json.dumps({"model": NOTES_MODEL, "stream": True, "think": False, "keep_alive": 0,  # free VRAM for Whisper
+                       "options": {"num_ctx": 32768, "temperature": 0.2},  # 32k tokens ≈ 1 hour of Urdu speech
+                       "messages": [{"role": "system", "content": NOTES_PROMPT},
+                                    {"role": "user", "content": transcript}]}).encode()
+    try:
+        resp = urllib.request.urlopen(urllib.request.Request(f"{OLLAMA}/api/chat", body), timeout=600)
+    except urllib.error.HTTPError as e:
+        yield f"❌ Ollama error: {e.read().decode(errors='replace')} (is `{NOTES_MODEL}` pulled?)", None
+        return
+    except OSError as e:
+        yield f"❌ Can't reach Ollama at {OLLAMA} ({e}). Start Ollama and try again.", None
+        return
+    notes = ""
+    with resp:
+        for line in resp:
+            notes += json.loads(line).get("message", {}).get("content", "")
+            yield notes, None
+    out = OUT_DIR / f"notes_{datetime.now():%Y%m%d_%H%M%S}.md"
+    out.write_text(notes, encoding="utf-8")
+    yield notes, str(out)
 
 # ---------- Meeting recorder: microphone + system audio (what other participants say) ----------
 class Recorder:
@@ -83,20 +151,23 @@ class Recorder:
         return f"❌ {self.error}" if self.error else "🔴 Recording · 00:00:00"
 
     def _run(self):
-        import soundcard as sc
+        import ctypes, soundcard as sc
+        # soundcard only initialises COM in the thread that first imports it; every new recording thread needs its own.
+        ctypes.windll.ole32.CoInitializeEx(None, 0)
         try:
             mic = sc.default_microphone()
             loop = sc.get_microphone(sc.default_speaker().name, include_loopback=True)
             # Written to disk chunk by chunk so a crash never loses the meeting.
             with wave.open(str(self.path), "wb") as wf, \
                  mic.recorder(samplerate=SR, channels=1) as m, loop.recorder(samplerate=SR, channels=1) as l:
-                wf.setnchannels(1); wf.setsampwidth(2); wf.setframerate(SR)
+                wf.setnchannels(2); wf.setsampwidth(2); wf.setframerate(SR)
                 n = SR // 10
                 while not self.stop_flag.is_set():
                     a, b = m.record(numframes=n)[:, 0], l.record(numframes=n)[:, 0]
                     k = min(len(a), len(b))
-                    mix = np.clip(a[:k] + b[:k], -1, 1)
-                    wf.writeframes((mix * 32767).astype(np.int16).tobytes())
+                    # Stereo, not mixed: left = mic, right = call audio, so each line can be labelled with who spoke.
+                    lr = np.clip(np.stack([a[:k], b[:k]], axis=1), -1, 1)
+                    wf.writeframes((lr * 32767).astype(np.int16).tobytes())
         except Exception as e:
             self.error = repr(e)
             print("Recorder error:", self.error, flush=True)
@@ -120,16 +191,16 @@ def recording_tick():
         return f"🔴 Recording · {ts(time.time() - rec.started)}"
     return gr.skip()
 
-def stop_and_transcribe(language):
+def stop_and_transcribe(language, me, others):
     path = rec.stop()
     idle = gr.Button(interactive=True), gr.Button(interactive=False)
     if not path:
         yield "", None, None, "Not recording.", *idle
         return
-    for text, f, status in transcribe(path, language):
+    for text, f, status in transcribe(path, language, me, others):
         yield text, f, path, status, *idle
 
-LANGS = [("Auto-detect", "auto"), ("English", "en"), ("Urdu", "ur"), ("Hindi", "hi"), ("Arabic", "ar"),
+LANGS = [("Urdu", "ur"), ("English", "en"), ("Auto-detect", "auto"), ("Hindi", "hi"), ("Arabic", "ar"),
          ("Punjabi", "pa"), ("Spanish", "es"), ("French", "fr"), ("German", "de"), ("Turkish", "tr"),
          ("Chinese", "zh"), ("Japanese", "ja"), ("Russian", "ru"), ("Portuguese", "pt"), ("Italian", "it")]
 
@@ -214,6 +285,14 @@ def header_html():
   <span class="pill">🔒 100% offline</span>
 </div>"""
 
+def notes_block(transcript):
+    """Notes button + output under a transcript box, wired to it."""
+    with gr.Row():
+        btn = gr.Button(f"📝  Make meeting notes  ·  {NOTES_MODEL}", variant="secondary")
+        dl = gr.DownloadButton("⬇  Download notes (.md)", variant="secondary")
+    notes = gr.Markdown(elem_classes="status")
+    btn.click(make_notes, transcript, [notes, dl])
+
 def section(text):
     return gr.Markdown(text, elem_classes="section")
 
@@ -224,7 +303,11 @@ def transcript_box():
 with gr.Blocks(title="Local Transcriber", fill_width=True) as demo:
     with gr.Row(elem_id="topbar"):
         gr.HTML(header_html, scale=4)  # callable: re-rendered on page load, after the model has picked its device
-        lang = gr.Dropdown(LANGS, value="auto", label="Source language", scale=0, min_width=220, elem_id="lang")
+        lang = gr.Dropdown(LANGS, value="ur",  # auto-detect often hears Urdu as Hindi
+                            label="Source language", scale=0, min_width=220, elem_id="lang")
+        me = gr.Textbox("Ibrahim", label="Your name", scale=0, min_width=160)
+        others = gr.Textbox("Others", label="Other side's name(s)", scale=0, min_width=200,
+                            placeholder="e.g. Muzammil, or Client team")
 
     with gr.Tab("Upload file"):
         with gr.Row(equal_height=False):
@@ -239,7 +322,8 @@ with gr.Blocks(title="Local Transcriber", fill_width=True) as demo:
                 section("Output")
                 f_status = gr.Markdown("Idle · ready", elem_classes="status")
                 f_out = transcript_box()
-        f_btn.click(transcribe, [f_in, lang], [f_out, f_file, f_status])
+                notes_block(f_out)
+        f_btn.click(transcribe, [f_in, lang, me, others], [f_out, f_file, f_status])
 
     with gr.Tab("Record meeting"):
         with gr.Row(equal_height=False):
@@ -247,7 +331,9 @@ with gr.Blocks(title="Local Transcriber", fill_width=True) as demo:
                 section("01 · Capture")
                 gr.Markdown("Records **microphone + system audio** together, so everyone on Zoom, Meet or Teams is "
                             "captured.\n\n1. Press **Start** before the call\n2. Press **Stop & transcribe** when it ends\n"
-                            "3. Audio is written to disk live, so nothing is lost if the app closes",
+                            "3. Audio is written to disk live, so nothing is lost if the app closes\n\n"
+                            "Each line is labelled with **your name** (your mic) or the **other side's name** (call audio), "
+                            "set at the top.",
                             elem_classes=["hint", "steps"])
                 with gr.Row():
                     r_start = gr.Button("●  Start recording", variant="primary", size="lg")
@@ -259,8 +345,9 @@ with gr.Blocks(title="Local Transcriber", fill_width=True) as demo:
                 section("Output")
                 r_status = gr.Markdown("Idle · not recording", elem_classes="status")
                 r_out = transcript_box()
+                notes_block(r_out)
         r_start.click(start_recording, None, [r_status, r_start, r_stop])
-        r_stop.click(stop_and_transcribe, lang, [r_out, r_file, r_wav, r_status, r_start, r_stop])
+        r_stop.click(stop_and_transcribe, [lang, me, others], [r_out, r_file, r_wav, r_status, r_start, r_stop])
         gr.Timer(1).tick(recording_tick, None, r_status, show_progress="hidden")
 
 if __name__ == "__main__":
